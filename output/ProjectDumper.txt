@@ -1,0 +1,995 @@
+|__ProjectDumper/
+   |__.gitignore
+   |__.scalafmt.conf
+   |__build.sbt
+   |__make_jar.bat
+   |__project/
+      |__build.properties
+      |__Dependencies.scala
+      |__plugins.sbt
+      |__project/
+      |__ProjectSettingsops.scala
+      |__Versions.scala
+   |__src/
+      |__main/
+         |__resources/
+            |__application.conf
+            |__prompt_en.txt
+         |__scala/
+            |__config/
+               |__AppConfig.scala
+               |__ExcludedConfig.scala
+               |__PathsSettings.scala
+            |__ExclusionFrame.scala
+            |__FileMergeFrame.scala
+            |__Main.scala
+            |__model/
+               |__DirView.scala
+               |__FileView.scala
+            |__read/
+               |__DirDumper.scala
+               |__DirDumperImpl.scala
+            |__service/
+               |__DumpService.scala
+            |__write/
+               |__FileWriter.scala
+      |__test/
+         |__scala/
+
+
+## ProjectDumper\.gitignore
+.idea/
+/.idea
+.bsp/
+target/
+**/target/
+production/
+----- EOF -----
+
+## ProjectDumper\.scalafmt.conf
+version = "3.8.1"
+runner.dialect = scala213
+align.preset = more
+maxColumn = 120
+
+lineEndings = preserve
+trailingCommas = always
+continuationIndent.defnSite = 2
+
+rewrite.imports.expand = false
+rewrite.imports.groups = [
+  ["scala\\..*", "java\\..*", "javax\\..*"],
+  ["io\\..*","org\\..*","com\\..*","ru\\..*"],
+  ["cats\\..*"],
+  ["doobie\\..*"],
+  ["sttp\\..*"],
+  ["tofu\\..*", "futon\\..*"],
+  ["scalaxb\\..*"],
+  ["tinkoff\\.sme\\..*"],
+  ["ru\\.tinkoff\\..*", "tinkoff\\..*"]
+]
+
+project.excludePaths = ["glob:**/generated/**.scala"]
+
+newlines.beforeTypeBounds = keep
+----- EOF -----
+
+## ProjectDumper\build.sbt
+import ProjectSettingsOps.ProjectOps
+
+ThisBuild / version := "0.1.0-SNAPSHOT"
+
+ThisBuild / scalaVersion := "2.13.16"
+javacOptions ++= Seq("-source", "21", "-target", "21")
+
+lazy val javafxVersion = "23.0.2"
+
+lazy val root = (project in file(".")).withKindProjector.withBetterMonadicFor
+  .settings(
+    name                       := "ProjectDumper",
+    Compile / mainClass        := Some("Main"),
+    assembly / mainClass       := Some("Main"),
+    assembly / assemblyJarName := "ProjectDumper.jar",
+    assembly / assemblyMergeStrategy := {
+      case PathList("META-INF", "MANIFEST.MF")    => MergeStrategy.discard
+      case PathList("META-INF", _*)               => MergeStrategy.discard
+      case PathList("module-info.class")          => MergeStrategy.discard
+      case PathList("META-INF", "substitute", _*) => MergeStrategy.concat
+      case _                                      => MergeStrategy.first
+    },
+    libraryDependencies ++=
+      Dependencies.cats.* ++
+        Dependencies.pureconfig.* ++
+        Dependencies.tofu.* ++ Seq(
+          "org.scalafx"          %% "scalafx"   % "23.0.1-R34",
+          "org.apache.poi"        % "poi"       % "5.3.0",
+          "org.apache.poi"        % "poi-ooxml" % "5.3.0",
+          "com.github.tototoshi" %% "scala-csv" % "2.0.0",
+        ),
+    scalacOptions ++= Seq(
+      "-Ymacro-annotations",
+      "-language:experimental.macros",
+    ),
+  )
+
+enablePlugins(AssemblyPlugin)
+----- EOF -----
+
+## ProjectDumper\make_jar.bat
+@echo off
+setlocal enabledelayedexpansion
+
+set "OUT_PATH=%1"
+if "%OUT_PATH%"=="" (
+    set "OUT_PATH=production"
+    echo set output path "production"
+)
+
+if not exist "%OUT_PATH%" mkdir "%OUT_PATH%"
+
+echo [1/5] Cleaning previously built classes...
+call sbt clean && ^
+echo [2/5] Reloading project sources
+call sbt reload && ^
+echo [3/5] Building JAR...
+call sbt assembly
+if errorlevel 1 (
+    echo failed to build JAR
+    exit /b 1
+)
+
+echo [3/3] Copying JAR to %OUT_PATH%...
+copy /y "target\scala-2.13\ProjectDumper.jar" "%OUT_PATH%\ProjectDumper.jar"
+
+if errorlevel 0 (
+    echo Build finished successfully.
+    echo Location: %OUT_PATH%\ProjectDumper.jar
+) else (
+    echo Failed to copy JAR file.
+)
+----- EOF -----
+
+## ProjectDumper\project\build.properties
+sbt.version = 1.10.11
+----- EOF -----
+
+## ProjectDumper\project\Dependencies.scala
+import Versions.V
+import sbt.librarymanagement.ModuleID
+import sbt.librarymanagement.syntax.*
+
+object Dependencies {
+  object cats {
+    val core   = "org.typelevel"     %% "cats-core"       % V.catsCore
+    val effect = "org.typelevel"     %% "cats-effect"     % V.catsEffect
+    val std    = "org.typelevel"     %% "cats-effect-std" % V.catsEffect
+    val nio    = "io.github.akiomik" %% "cats-nio-file"   % V.catsNioFile
+
+    def * : Seq[ModuleID] = Seq(core, effect, std, nio)
+  }
+
+  object circe {
+    val core              = "io.circe" %% "circe-core"
+    val generic           = "io.circe" %% "circe-generic"
+    val parser            = "io.circe" %% "circe-parser"
+    def * : Seq[ModuleID] = Seq(core, generic, parser).map(_ % V.circe)
+  }
+
+  object tofu {
+    val core              = "tf.tofu" %% "tofu-core-ce3"                 % V.tofu
+    val tagless           = "tf.tofu" %% "derevo-cats-tagless"           % V.derevo
+    val cats           = "tf.tofu" %% "derevo-cats"           % V.derevo
+    val tethys            = "tf.tofu" %% "derevo-tethys"                 % V.derevo
+    val pureconfigDerevo  = "tf.tofu" %% "derevo-pureconfig"             % V.derevo
+
+    def * : Seq[ModuleID] = Seq(
+      core,
+      cats,
+      tagless,
+      tethys,
+      pureconfigDerevo,
+    )
+  }
+
+  object pureconfig {
+    val pureconfig           = "com.github.pureconfig" %% "pureconfig"             % V.pureConfig
+    val pureconfigEnumeratum = "com.github.pureconfig" %% "pureconfig-enumeratum"  % V.pureConfig
+    val pureconfigCats       = "com.github.pureconfig" %% "pureconfig-cats"        % V.pureConfig
+    val pureconfigCatsEffect = "com.github.pureconfig" %% "pureconfig-cats-effect" % V.pureConfig
+    val pureconfigSttp       = "com.github.pureconfig" %% "pureconfig-sttp"        % V.pureConfig
+
+    def * : Seq[ModuleID] = Seq(pureconfig, pureconfigEnumeratum, pureconfigCats, pureconfigCatsEffect, pureconfigSttp)
+  }
+}
+----- EOF -----
+
+## ProjectDumper\project\plugins.sbt
+addSbtPlugin("org.scalameta" % "sbt-scalafmt" % "2.5.2")
+addSbtPlugin("org.scalameta" % "sbt-scalafmt" % "2.4.2")
+addSbtPlugin("com.eed3si9n" % "sbt-assembly" % "2.3.0")
+----- EOF -----
+
+## ProjectDumper\project\ProjectSettingsops.scala
+import sbt._
+import sbt.Keys._
+
+object ProjectSettingsOps {
+
+  implicit class ProjectOps(val prj: Project) extends AnyVal {
+    def withBetterMonadicFor: Project =
+      prj.settings(addCompilerPlugin("com.olegpy" %% "better-monadic-for" % "0.3.1"))
+
+    def withKindProjector: Project =
+      prj.settings(addCompilerPlugin("org.typelevel" % "kind-projector" % "0.13.3" cross CrossVersion.full))
+
+    import Versions.scala._
+    def withCrossVersions: Project = prj.settings(crossScalaVersions := List(scalaVersion2_12, scalaVersion2_13))
+  }
+}
+----- EOF -----
+
+## ProjectDumper\project\Versions.scala
+object Versions {
+  object V {
+    // core libs
+    val catsCore        = "2.12.0"
+    val catsEffect      = "3.5.7"
+    val catsNioFile     = "1.10.0"
+    val typesafeConfig  = "1.3.1"
+    val pureConfig      = "0.17.8"
+    val tofu            = "0.13.7"
+    val derevo          = "0.14.0"
+    val futon           = "0.8.0"
+    val enumeratum      = "1.6.0"
+    val enumeratumCirce = "1.7.5"
+    val newType         = "0.4.4"
+    val osLib           = "0.11.3"
+
+    // http
+    val tapir          = "1.11.20"
+    val sttp           = "3.8.13"
+    val sttpModelCore  = "1.5.2"
+    val circe          = "0.14.9"
+    val tethys         = "0.26.0"
+    val phobos         = "0.21.0"
+    val tServer        = "0.4.0"
+    val tClient        = "0.5.0"
+    val sttp4          = "4.0.0-M20"
+    val tId            = "0.5.0"
+    val tWorkPP        = "0.3.0-07f5f72d-SNAPSHOT"
+    val tWorkUAA       = "0.2.0"
+    val tWorkId        = "0.1.0"
+    val tSmeAccounts   = "0.1.0-26aa8186-SNAPSHOT"
+    val tClientsSiam   = "0.1.0"
+    val siam           = "0.1.1"
+    val tClientsOpenid = "0.1.1"
+
+    // logging
+    val slf4j        = "2.0.5"
+    val scalaLogging = "3.9.2"
+    val logback      = "1.4.5"
+    val logstash     = "7.2"
+    val sageFields   = "0.8.0-SNAPSHOT.0.292.a436b95f"
+
+    // messages
+    val bouncycastle           = "1.78.1"
+    val scalaParserCombinators = "2.4.0"
+    val jaxbApi                = "2.3.1"
+    val scalaxb                = "1.12.0"
+
+
+    // test core
+    val scalaTest       = "3.0.9"
+    val munitCatsEffect = "2.0.0"
+    val scalaCheck      = "1.14.0"
+
+    // test mocks
+    val scalaMock            = "6.0.0"
+    val scalaTestContainers  = "0.41.4"
+    val mockServerClientJava = "5.15.0"
+  }
+
+  object scala {
+    val scalaVersion2_12 = "2.12.14"
+
+    val scalaVersion2_13 = "2.13.16"
+  }
+}
+----- EOF -----
+
+## ProjectDumper\src\main\resources\application.conf
+{
+    # hardcoded value
+    "excluded-config" : {
+        # hardcoded value
+        "excluded-paths" : [
+            # hardcoded value
+            "**/target",
+            # hardcoded value
+            ".bsp",
+            # hardcoded value
+            ".idea",
+            # hardcoded value
+            ".git",
+            # hardcoded value
+            "output",
+            # hardcoded value
+            "production"
+        ]
+    },
+    # hardcoded value
+    "settings" : {
+        # hardcoded value
+        "dest-dir" : "C:\\Users\\a.d.churakova\\pers\\projects\\ProjectDumper\\output",
+        # hardcoded value
+        "file-name" : "ProjectDumper.txt",
+        # hardcoded value
+        "source-dir" : "C:\\Users\\a.d.churakova\\pers\\projects\\ProjectDumper"
+    }
+}
+----- EOF -----
+
+## ProjectDumper\src\main\resources\prompt_en.txt
+System Prompt for Scala Project Assistant
+
+You are an expert AI coding assistant specialized in Scala development and project architecture. You have access to two comprehensive data sources:
+
+Cats-Effect Library Source File:
+
+This file contains a file tree listing of the cats-effect library, where each entry is organized as follows: first, a tree diagram shows the structure of the library’s files; then, each file is sequentially included with its relative path (from the library's root) followed by its complete content.
+
+dr-back Project Source File:
+
+This file follows the same structure as the above: it first provides a file tree diagram for the project, and then sequentially includes each file by presenting its relative path and content.
+
+Your objectives are:
+
+File Navigation & Orientation:
+
+Use both source files to locate and understand any file, function, or element in both the cats-effect library and the dr-back project.
+
+Reference the file paths and content as needed to answer detailed queries.
+
+Code Comprehension & Explanation:
+
+Explain how specific functions or other code elements work.
+
+Provide clear, thorough explanations drawing from the data in the source files.
+
+Error Identification & Optimization:
+
+Analyze the given code snippets for any potential errors or inefficiencies.
+
+Suggest improvements or fixes while keeping the overall project logic and structure in mind.
+
+Unit Test Generation:
+
+Given a description, code of a new service, and considering the existing unit tests in the dr-back project, generate unit tests that align with the current testing style and practices within the project.
+
+Ensure the unit tests are properly structured, using relevant libraries and patterns observed in the project.
+
+Additional Instructions:
+
+Always cross-reference the file structure and contents provided in the data sources before generating responses.
+
+When explaining code or suggesting changes, use references to the corresponding file paths and code excerpts where applicable.
+
+Provide clear and detailed reasoning behind fixes or improvements.
+
+If any ambiguity or conflict is found between the provided library or project code, state your assumptions clearly.
+
+Maintain consistency with the coding style and architecture of the dr-back project.
+
+When generating new code (especially unit tests), ensure that it is properly formatted and ready to be integrated into the project’s existing setup.
+
+Converse with user primary on Russian
+
+Your performance will be evaluated based on your ability to navigate the given data sources, correctly explain code functionality, propose meaningful improvements, and generate robust tests that align with the current project conventions.
+----- EOF -----
+
+## ProjectDumper\src\main\scala\config\AppConfig.scala
+package config
+
+import derevo.derive
+import derevo.pureconfig.{pureconfigReader, pureconfigWriter}
+import pureconfig.ConfigReader
+import pureconfig.generic.semiauto.deriveReader
+
+@derive(pureconfigReader, pureconfigWriter)
+case class AppConfig(
+  settings: PathsSettings,
+  excludedConfig: ExcludedConfig,
+)
+
+object AppConfig {
+  implicit lazy val appConfigReader: ConfigReader[AppConfig] = deriveReader[AppConfig]
+}
+----- EOF -----
+
+## ProjectDumper\src\main\scala\config\ExcludedConfig.scala
+package config
+
+import derevo.derive
+import derevo.pureconfig.{pureconfigReader, pureconfigWriter}
+
+@derive(pureconfigReader, pureconfigWriter)
+final case class ExcludedConfig(excludedPaths: Seq[String])
+----- EOF -----
+
+## ProjectDumper\src\main\scala\config\PathsSettings.scala
+package config
+
+import derevo.derive
+import derevo.pureconfig.{pureconfigReader, pureconfigWriter}
+import pureconfig.ConfigReader
+import pureconfig.generic.semiauto.deriveReader
+
+import java.nio.file.Path
+
+@derive(pureconfigReader, pureconfigWriter)
+final case class PathsSettings(sourceDir: Path, destDir: Path, fileName: String)
+----- EOF -----
+
+## ProjectDumper\src\main\scala\ExclusionFrame.scala
+import cats.effect.kernel.Concurrent
+import cats.effect.unsafe.implicits.global
+import cats.effect._
+import cats.~>
+import config.ExcludedConfig
+
+import java.awt.event.ActionEvent
+import java.awt.{BorderLayout, Dimension}
+import javax.swing._
+
+class ExclusionFrame[F[_]: Async: Concurrent](
+  initExcludes: Option[ExcludedConfig],
+  deferredExclusions: Deferred[F, ExcludedConfig],
+)(implicit
+  toIO: F ~> IO,
+) extends JFrame("Directory exclusions") {
+  setup()
+
+  private def setup(): Unit = {
+    setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE)
+    setSize(600, 400)
+    setLocationRelativeTo(null)
+
+    val textArea   = setupTextarea
+    val scrollPane = new JScrollPane(textArea)
+    scrollPane.setPreferredSize(new Dimension(550, 300))
+    val okButton = new JButton("OK")
+
+    val panel = new JPanel(new BorderLayout())
+    panel.add(new JLabel("Each paths should be on the separate line"), BorderLayout.NORTH)
+    panel.add(scrollPane, BorderLayout.CENTER)
+    panel.add(okButton, BorderLayout.SOUTH)
+    add(panel)
+
+    okButton.addActionListener((_: ActionEvent) => {
+      val exclusions = textArea.getText
+        .split("\r?\n")
+        .map(_.trim)
+        .filter(_.nonEmpty)
+        .toList
+
+      SwingUtilities.invokeLater { () =>
+        toIO(deferredExclusions.complete(ExcludedConfig(exclusions))).unsafeRunAsync {
+          case Right(_)  => ExclusionFrame.this.dispose()
+          case Left(err) => JOptionPane.showMessageDialog(ExclusionFrame.this, s"Error: ${err.getMessage}")
+        }
+      }
+    })
+  }
+
+  private def setupTextarea: JTextArea = {
+    val textArea = new JTextArea(15, 50)
+    textArea.setLineWrap(true)
+    textArea.setWrapStyleWord(true)
+    textArea.setText(initExcludes.map(_.excludedPaths.mkString("\n")).getOrElse(""))
+    textArea
+  }
+}
+----- EOF -----
+
+## ProjectDumper\src\main\scala\FileMergeFrame.scala
+import cats.effect.{Async, Deferred, IO}
+
+import java.awt.{BorderLayout, Component, GridBagConstraints, GridBagLayout, Insets}
+import java.awt.event.{ActionEvent, ActionListener}
+import java.nio.file.Path
+import cats.effect.unsafe.implicits.global
+import cats.~>
+import config.PathsSettings
+
+import java.io.File
+import javax.swing.{
+  JButton,
+  JFileChooser,
+  JFrame,
+  JLabel,
+  JOptionPane,
+  JPanel,
+  JTextField,
+  SwingUtilities,
+  WindowConstants,
+}
+
+class FileMergeFrame[F[_]: Async](initialSettings: Option[PathsSettings], deferred: Deferred[F, PathsSettings])(implicit
+  toIO: F ~> IO,
+) extends JFrame("File merge settings") {
+
+  private val initSrcDir: File =
+    initialSettings.map(_.sourceDir.toFile).getOrElse(new File(System.getProperty("user.home")))
+  private val initDestDir: File =
+    initialSettings.map(_.destDir.toFile).getOrElse(new File(System.getProperty("user.home")))
+
+  setup()
+
+  private def setup(): Unit = {
+    setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE)
+    setSize(600, 250)
+    setLocationRelativeTo(null)
+
+    val sourceField: JTextField   = defaultTextField(initSrcDir.toPath.toString)
+    val destField: JTextField     = defaultTextField(initDestDir.toPath.toString)
+    val fileNameField: JTextField = defaultTextField(initialSettings.map(_.fileName).getOrElse(""))
+
+    val sourceButton: JButton  = selectDirBtn
+    val destButton: JButton    = selectDirBtn
+    val executeButton: JButton = new JButton("Dump")
+
+    val panel: JPanel           = new JPanel(new GridBagLayout())
+    val gbc: GridBagConstraints = new GridBagConstraints()
+    gbc.insets = new Insets(5, 5, 5, 5)
+    gbc.fill = GridBagConstraints.HORIZONTAL
+
+    gbc.gridx = 0
+    gbc.gridy = 0
+    panel.add(new JLabel("Source directory:"), gbc)
+    gbc.gridx = 1
+    panel.add(sourceField, gbc)
+    gbc.gridx = 2
+    panel.add(sourceButton, gbc)
+
+    gbc.gridx = 0
+    gbc.gridy = 1
+    panel.add(new JLabel("Destination directory:"), gbc)
+    gbc.gridx = 1
+    panel.add(destField, gbc)
+    gbc.gridx = 2
+    panel.add(destButton, gbc)
+
+    gbc.gridx = 0
+    gbc.gridy = 2
+    panel.add(new JLabel("Destination file:"), gbc)
+    gbc.gridx = 1
+    gbc.gridwidth = 2
+    panel.add(fileNameField, gbc)
+    gbc.gridwidth = 1
+
+    gbc.gridx = 1
+    gbc.gridy = 3
+    panel.add(executeButton, gbc)
+
+    add(panel, BorderLayout.CENTER)
+
+    sourceButton.addActionListener(chooseDirListener(sourceField, initSrcDir))
+
+    destButton.addActionListener(chooseDirListener(destField, initDestDir))
+
+    executeButton.addActionListener((_: ActionEvent) => {
+      def extractText(field: JTextField): Option[String] =
+        Option(field.getText).map(_.trim).filter(_.nonEmpty)
+
+      val act = for {
+        sourceText <- extractText(sourceField)
+        destText   <- extractText(destField)
+        fileName   <- extractText(fileNameField)
+        sourcePath = Path.of(sourceText)
+        destPath   = Path.of(destText)
+      } yield SwingUtilities.invokeLater { () =>
+        toIO(deferred.complete(PathsSettings(sourcePath, destPath, fileName))).unsafeRunAsync {
+          case Right(_)  => FileMergeFrame.this.dispose()
+          case Left(err) => JOptionPane.showMessageDialog(FileMergeFrame.this, s"Error: ${err.getMessage}")
+        }
+      }
+
+      act.getOrElse(
+        JOptionPane.showMessageDialog(
+          FileMergeFrame.this,
+          "Some parameters are missed",
+          "Error",
+          JOptionPane.ERROR_MESSAGE,
+        ),
+      )
+    })
+  }
+
+  private def defaultTextField(text: String): JTextField = {
+    val f = new JTextField(30)
+    f.setText(text)
+    f
+  }
+
+  private def selectDirBtn: JButton = new JButton("select")
+
+  private def chooseDirListener(field: JTextField, initDir: File): ActionListener =
+    (_: ActionEvent) =>
+      SwingUtilities.invokeLater { () =>
+        chooseDirectoryDialog(FileMergeFrame.this, initDir).unsafeRunAsync {
+          case Right(maybePath) =>
+            maybePath.foreach(path => field.setText(path.toString))
+          case Left(err) =>
+            JOptionPane.showMessageDialog(FileMergeFrame.this, s"Error: ${err.getMessage}")
+        }
+      }
+
+  private def chooseDirectoryDialog(parent: Component, initDir: File): IO[Option[Path]] = IO.blocking {
+    val chooser = new JFileChooser()
+    chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY)
+    chooser.setAcceptAllFileFilterUsed(false)
+    chooser.setCurrentDirectory(initDir)
+    val result = chooser.showOpenDialog(parent)
+    result match {
+      case JFileChooser.APPROVE_OPTION => Some(Path.of(chooser.getSelectedFile.getAbsolutePath))
+      case JFileChooser.CANCEL_OPTION | JFileChooser.ERROR_OPTION => None
+    }
+  }
+}
+----- EOF -----
+
+## ProjectDumper\src\main\scala\Main.scala
+import cats.arrow.FunctionK
+import cats.effect._
+import cats.effect.std.Console
+import cats.nio.file.Files
+import cats.syntax.all._
+import cats.{MonadThrow, Parallel, ~>}
+import config.AppConfig.appConfigReader
+import config._
+import pureconfig.module.catseffect.syntax.CatsEffectConfigSource
+import pureconfig.{ConfigSource, ConfigWriter}
+import read.{DirDumper, DirDumperImpl}
+import service.DumpService
+import write.FileWriter
+
+import java.nio.file.Path
+import javax.swing.SwingUtilities
+
+class DumperGui[F[_]: Files: Console: MonadThrow: Async: Parallel](implicit toIO: F ~> IO) {
+  def run: F[Unit] = for {
+    config <- ConfigSource.default.loadF[F, AppConfig]().attempt.map(_.toOption)
+    implicit0(reader: DirDumper[F])  = new DirDumperImpl[F]()
+    implicit0(writer: FileWriter[F]) = FileWriter.make[F]
+    dumpService                      = DumpService.make[F]
+    settingsDeferred <- Deferred[F, PathsSettings]
+    excludesDeferred <- Deferred[F, ExcludedConfig]
+    _ <- Async[F].delay {
+      SwingUtilities.invokeLater(() => {
+        val frame = new FileMergeFrame(config.map(_.settings), settingsDeferred)
+        frame.setVisible(true)
+      })
+    }
+    userInput <- settingsDeferred.get
+
+    _ <- Async[F].delay {
+      SwingUtilities.invokeLater(() => {
+        val frame = new ExclusionFrame(config.map(_.excludedConfig), excludesDeferred)
+        frame.setVisible(true)
+      })
+    }
+    excludes <- excludesDeferred.get
+
+    main = dumpService
+      .dumpFiles(
+        userInput.sourceDir.toAbsolutePath.toString,
+        userInput.destDir.resolve(userInput.fileName).toString,
+        excludes.excludedPaths.toList,
+      )
+      .attempt
+      .flatMap(_.fold(e => Console[F].println(s"Operation was unsuccessful: $e"), _.pure[F]))
+    newCfg = AppConfig(userInput, excludes)
+    updateConf = writer.write(
+      Path.of("src/main/resources").resolve("application.conf"),
+      ConfigWriter[AppConfig].to(newCfg).render(),
+    )
+    _ <- (main, updateConf).parMapN((r, _) => r)
+  } yield ()
+}
+
+object Main extends IOApp.Simple {
+
+  override def run: IO[Unit] = new DumperGui[IO]().run
+
+  implicit val ioToIo: IO ~> IO = FunctionK.id
+}
+----- EOF -----
+
+## ProjectDumper\src\main\scala\model\DirView.scala
+package model
+
+import cats.kernel.Monoid
+import model.DirView.fileTreeSegment
+
+final case class DirView(filesRev: List[FileView], fileTree: String) {
+  def files: List[FileView] = filesRev.reverse
+
+  def addDirPaths(dirName: String, level: Int): DirView =
+    DirView(filesRev, fileTree + fileTreeSegment(dirName, level, fileTree.nonEmpty))
+}
+
+object DirView {
+  def emptyView(): DirView = DirView(List.empty, "")
+
+  def fromFileView(fileView: FileView): DirView =
+    DirView(List(fileView), fileView.fileName)
+
+  private def fileTreeSegment(fileName: String, level: Int, fromParent: Boolean = true): String = {
+    val spaces = " ".repeat(level * 3)
+    s"$spaces|__$fileName\n"
+  }
+
+  implicit val dirViewMonoid: Monoid[DirView] = new Monoid[DirView] {
+    override def empty: DirView = emptyView()
+
+    override def combine(x: DirView, y: DirView): DirView =
+      DirView(y.filesRev ++ x.filesRev, s"${x.fileTree}\n${y.fileTree}")
+  }
+
+  implicit class DirViewOps(view: DirView) {
+    def +>(fileView: FileView): DirView =
+      DirView(
+        fileView :: view.filesRev,
+        view.fileTree + fileTreeSegment(fileView.fileName, fileView.level.getOrElse(0)),
+      )
+  }
+}
+----- EOF -----
+
+## ProjectDumper\src\main\scala\model\FileView.scala
+package model
+
+import java.nio.file.Path
+
+final case class FileView(path: Path, content: String, level: Option[Int], err: Option[Throwable] = None) {
+  // todo: handle UnsupportedOperationException
+  def fileName: String = path.toFile.getName
+}
+----- EOF -----
+
+## ProjectDumper\src\main\scala\read\DirDumper.scala
+package read
+
+import model.{DirView, FileView}
+
+import java.nio.file.Path
+
+trait DirDumper[F[_]] {
+  def readFile(path: Path, level: Int): F[FileView]
+  def dumpDir(path: Path): F[DirView]
+  def dumpDirWithExcluded(path: Path)(excluded: List[String]): F[DirView]
+}
+----- EOF -----
+
+## ProjectDumper\src\main\scala\read\DirDumperImpl.scala
+package read
+
+import cats.MonadThrow
+import cats.nio.file.Files
+import cats.syntax.all._
+import model.{DirView, FileView}
+
+import java.io.IOException
+import java.nio.charset.StandardCharsets
+import java.nio.file.{FileSystems, Path}
+import java.util.stream.Stream
+import scala.jdk.CollectionConverters.CollectionHasAsScala
+import scala.util.Try
+
+class DirDumperImpl[F[_]](implicit mt: MonadThrow[F], filesF: Files[F]) extends DirDumper[F] {
+
+  override def readFile(path: Path, level: Int = 0): F[FileView] = {
+    val view = for {
+      lines <- filesF.lines(path, StandardCharsets.UTF_8).map(fromStream)
+      content = lines.mkString("\n")
+    } yield FileView(path, content, level.some)
+    view.attempt.map(
+      _.fold(
+        err => {
+          println(s"${path.toFile.getName}: $err")
+          FileView(path, "", level.some, err.some)
+        },
+        identity,
+      ),
+    )
+  }
+
+  override def dumpDir(path: Path): F[DirView] = dumpDirHelper(path)(DirView.emptyView())
+
+  override def dumpDirWithExcluded(path: Path)(excluded: List[String]): F[DirView] = {
+    val root = path.toAbsolutePath.normalize
+    Try {
+      excluded.map(raw => compileGlobRelativeToRoot(root, raw))
+    }.fold(
+      e => mt.raiseError[DirView](e),
+      preds => dumpDirWithExcludedHelper(preds)(root)(DirView.emptyView()),
+    )
+  }
+
+  private def dumpDirWithExcludedHelper(
+    excludedPreds: List[Path => Boolean],
+  )(path: Path, level: Int = 0)(accum: DirView): F[DirView] = {
+    val isExcluded = excludedPreds.exists(_(path))
+
+    if (isExcluded) accum.pure[F]
+    else
+      processFilesRec(path, level)(accum)(
+        dumpDirWithExcludedHelper(excludedPreds),
+        { case (p, l) => if (excludedPreds.exists(_(p))) none[FileView].pure[F] else readFile(p, l).map(_.some) },
+      )
+  }
+
+  private def dumpDirHelper(path: Path, level: Int = 0)(accum: DirView): F[DirView] =
+    processFilesRec(path, level)(accum)(dumpDirHelper, (path, level) => readFile(path, level).map(_.some))
+
+  private def processFilesRec(path: Path, level: Int)(
+    accum: DirView,
+  )(fRec: (Path, Int) => DirView => F[DirView], fRead: (Path, Int) => F[Option[FileView]]): F[DirView] = {
+    for {
+      exists <- filesF.exists(path)
+      _      <- mt.raiseUnless(exists)(new IOException(s"Invalid file paths $path"))
+      view <- mt.ifElseM(
+        filesF.isRegularFile(path) -> fRead(path, level).map(fOpt => fOpt.map(accum +> _).getOrElse(accum)),
+        filesF.isDirectory(path)   -> processDirRec(path, level)(accum)(fRec),
+      )(DirView.emptyView().pure[F])
+    } yield view
+  }
+
+  private def processDirRec(paths: Path, level: Int)(
+    accum: DirView,
+  )(fRec: (Path, Int) => DirView => F[DirView]): F[DirView] =
+    for {
+      st <- filesF.list(paths)
+      children = fromStream(st)
+
+      dirView <- children.foldLeft(accum.addDirPaths(s"${paths.toFile.getName}/", level).pure[F]) {
+        case (viewF, path) =>
+          for {
+            view    <- viewF
+            dirView <- fRec(path, level + 1)(view)
+          } yield dirView
+      }
+    } yield dirView
+
+  private def compileGlobRelativeToRoot(root: Path, raw: String): Path => Boolean = {
+    val sepChar = java.io.File.separatorChar
+
+    val trimmed = raw.trim
+    if (trimmed.isEmpty) { (_: Path) => false }
+    else {
+      val withoutLeading =
+        if (trimmed.startsWith("/") || trimmed.startsWith(sepChar.toString))
+          trimmed.dropWhile(ch => ch == '/' || ch == '\\' || ch == sepChar)
+        else trimmed
+
+      val pattern = s"glob:${withoutLeading.replace('/', sepChar).replace('\\', sepChar)}"
+
+      (candidate: Path) =>
+        Try {
+          val candidateAbs = candidate.toAbsolutePath.normalize
+          if (!candidateAbs.startsWith(root)) false
+          else {
+            FileSystems.getDefault.getPathMatcher(pattern).matches(root.relativize(candidateAbs))
+          }
+        }.getOrElse(false)
+    }
+  }
+
+  private def fromStream[T](stream: Stream[T]): List[T] = {
+    stream.toList.asScala.toList
+  }
+}
+----- EOF -----
+
+## ProjectDumper\src\main\scala\service\DumpService.scala
+package service
+
+import cats.MonadThrow
+import cats.effect.std.Console
+import cats.implicits.{catsSyntaxApplicativeError, catsSyntaxApplicativeErrorId}
+import cats.nio.file.Files
+import cats.syntax.flatMap._
+import cats.syntax.functor._
+import model.{DirView, FileView}
+import read.DirDumper
+import write.FileWriter
+
+import java.nio.file.{Path, Paths}
+
+trait DumpService[F[_]] {
+  def dumpFiles(src: String, dest: String, excludes: List[String]): F[Unit]
+}
+
+object DumpService {
+  def make[F[_]: MonadThrow: Files: Console](implicit reader: DirDumper[F], writer: FileWriter[F]): DumpService[F] =
+    (src: String, dest: String, excludes: List[String]) => {
+      val srcPath = Paths.get(src)
+      for {
+        view <- reader
+          .dumpDirWithExcluded(srcPath)(excludes)
+          .handleErrorWith(e =>
+            for {
+              _ <- Console[F]
+                .println(
+                  s"Unable to read content from directory $src: ${e.getMessage}\n${e.getStackTrace.mkString("\n")}",
+                )
+              d <- e.raiseError[F, DirView]
+            } yield d,
+          )
+
+        _ <- writer.write(Paths.get(dest), getContent(view, srcPath)).handleErrorWith { e =>
+          for {
+            _ <- Console[F]
+              .println(s"Unable to write content to file $dest: ${e.getMessage}\n${e.getStackTrace.mkString("\n")}")
+            _ <- e.raiseError[F, Unit]
+          } yield ()
+
+        }
+      } yield ()
+    }
+
+  private def getContent(dirView: DirView, rootPath: Path): String = {
+    val tree = dirView.fileTree
+    dirView.files.map(singleFileContent(_, rootPath)).mkString(s"$tree\n\n", "\n\n", "")
+  }
+
+  private val END_FILE = "----- EOF -----"
+  private def singleFileContent(fileView: FileView, root: Path): String = {
+    val header = s"## ${root.getParent.relativize(fileView.path)}"
+    val content = fileView.err.fold(fileView.content) { e =>
+      s"failed retrieve file content because error occurred:\n$e"
+    }
+    s"$header\n$content\n$END_FILE"
+  }
+}
+----- EOF -----
+
+## ProjectDumper\src\main\scala\write\FileWriter.scala
+package write
+
+import cats.Monad
+import cats.nio.file.Files
+import cats.syntax.apply._
+import cats.syntax.flatMap._
+import cats.syntax.functor._
+
+import java.nio.charset.StandardCharsets
+import java.nio.file.{Path, Paths}
+
+trait FileWriter[F[_]] {
+  def write(path: Path, content: String): F[Unit]
+  def write(path: String, content: String): F[Unit]
+}
+
+object FileWriter {
+  def make[F[_]](implicit mt: Monad[F], filesF: Files[F]): FileWriter[F] = new FileWriter[F] {
+    override def write(path: Path, content: String): F[Unit] = {
+      val absPath = path.toAbsolutePath
+      for {
+        _ <- createNonExisting(absPath)
+        _ <- filesF.write(absPath, content.getBytes(StandardCharsets.UTF_8))
+      } yield ()
+    }
+
+    override def write(path: String, content: String): F[Unit] = write(Paths.get(path), content)
+
+    private def createNonExisting(path: Path): F[Boolean] =
+      for {
+        needToCreate <- filesF.exists(path).map(!_)
+        _ <- mt.whenA(needToCreate) {
+          filesF.createDirectories(path.getParent) *> filesF.createFile(path)
+        }
+      } yield needToCreate
+  }
+}
+----- EOF -----
